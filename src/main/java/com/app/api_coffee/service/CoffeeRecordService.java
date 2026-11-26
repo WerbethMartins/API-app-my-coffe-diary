@@ -33,6 +33,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CoffeeRecordService {
+
+    private static final String IMAGE_FOLDER = "coffee-images";
+
     private final CoffeeRecordRepository coffeeRecordRepository;
     private final UserRepository userRepository;
     private final ShopService shopService;
@@ -62,90 +65,78 @@ public class CoffeeRecordService {
 
     /* Cria um novo registro de café */
     @Transactional
-    public CoffeeRecordResponseDTO createRecord(Long userId, CoffeeRecordRequestDTO requestDTO){
+    public CoffeeRecordResponseDTO createRecord(Long userId, CoffeeRecordRequestDTO dto){
         // Busca o usuário e lança uma exceção se não encontrar
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado!" + userId));
 
-        CoffeeRecord coffeeRecord = new CoffeeRecord();
+        // Resolver a loja antes de qualquer Efeito Colateral
+        Shop shop = resolveShop(dto);
 
         // Mapeamento manual do DTO para entity
-        coffeeRecord.setTitle(requestDTO.getTitle());
-        coffeeRecord.setTastingNotes(requestDTO.getTastingNotes());
-        coffeeRecord.setNotes(requestDTO.getNotes());
-        coffeeRecord.setRating(requestDTO.getRating());
-        coffeeRecord.setPrice(requestDTO.getPrice());
-        coffeeRecord.setOrigin(requestDTO.getOrigin());
+        CoffeeRecord coffeeRecord = new CoffeeRecord();
+        coffeeRecord.setTitle(dto.getTitle());
+        coffeeRecord.setTastingNotes(dto.getTastingNotes());
+        coffeeRecord.setNotes(dto.getNotes());
+        coffeeRecord.setRating(dto.getRating());
+        coffeeRecord.setPrice(dto.getPrice());
+        coffeeRecord.setOrigin(dto.getOrigin());
+        coffeeRecord.setDrinkType(parseDrinkType(dto.getDrinkType()));
+        coffeeRecord.setShop(shop);
+        coffeeRecord.setUser(user);
 
-        if (requestDTO.getImage() != null && !requestDTO.getImage().isEmpty()) {
-            String imageUrl = fileStorageService.uploadFile(requestDTO.getImage(), "coffee-images");
+        String imageUrl = null;
+        if (dto.getImage() != null && !dto.getImage().isEmpty()) {
+            imageUrl = fileStorageService.uploadFile(dto.getImage(), IMAGE_FOLDER);
             coffeeRecord.setImageUrl(imageUrl);
         }
 
         // Converter String para Enum
-        if(requestDTO.getDrinkType() != null && !requestDTO.getDrinkType().isBlank()){
+        if(dto.getDrinkType() != null && !dto.getDrinkType().isBlank()){
             try {
-                coffeeRecord.setDrinkType(DrinkType.valueOf(requestDTO.getDrinkType().toUpperCase()));
+                coffeeRecord.setDrinkType(DrinkType.valueOf(dto.getDrinkType().toUpperCase()));
             }catch (IllegalArgumentException e) {
                 coffeeRecord.setDrinkType(DrinkType.OUTRO);
             }
         }
 
-        Shop shop;
-
-        // Associação com a loja se o usuário informou loja id
-        if(requestDTO.getShopId() != null) {
-            shop = shopService.getShopEntityById(requestDTO.getShopId());
-        } else {
-            // Cria busca pelo nome
-            ShopRequestDTO shopRequest = ShopRequestDTO.builder()
-                    .name(requestDTO.getShopName())
-                    .address("Endereço a ser atualizado!")
-                    .build();
-            shop = shopService.findOrCreateShop(shopRequest);
+        try {
+            return convertToResponseDTO(coffeeRecordRepository.save(coffeeRecord));
+        } catch (RuntimeException e) {
+            if (imageUrl != null) {
+                fileStorageService.deleteFile(imageUrl); // evita arquivo órfão
+            }
+            throw e;
         }
 
-        // Associa a loja oa registro
-        coffeeRecord.setShop(shop);
-
-        // Associação com o usuário
-        user.addCoffeeRecord(coffeeRecord);
-
-        CoffeeRecord savedRecord = coffeeRecordRepository.save(coffeeRecord);
-
-        return convertToResponseDTO(savedRecord);
-
-    }
-
-    // Lista de todos os registros de um usuário
-    @Transactional()
-    public List<CoffeeRecordResponseDTO> listByUser(Long userId){
-        List<CoffeeRecord> records = coffeeRecordRepository.findByUserIdOrderByRecordedAtDesc(userId);
-        return records.stream()
-                .map(this::convertToResponseDTO)
-                .collect(Collectors.toList());
     }
 
     // Busca um registro específico por ID
     @Transactional()
-    public CoffeeRecordResponseDTO findById(Long id){
-        CoffeeRecord records = coffeeRecordRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Registro de café não encontrado" + id));
-        return convertToResponseDTO(records);
+    public CoffeeRecordResponseDTO findById(Long id, Long userId){
+        return convertToResponseDTO(getOwnedRecord(id, userId));
+    }
+
+    @Transactional()
+    public List<CoffeeRecordResponseDTO> searchByTitle(Long userId, String title) {
+        return coffeeRecordRepository
+                .findByUserIdAndTitleContainingIgnoreCase(userId, title.trim())
+                .stream()
+                .map(this::convertToResponseDTO)
+                .toList();
     }
 
     // Deletar um registro somente se pertencer ao usuário
     @Transactional
     public void deleteRecord(Long recordId, Long userId) {
-        CoffeeRecord record = coffeeRecordRepository.findById(recordId)
-                .orElseThrow(() -> new RuntimeException("Você não tem permissão para deletar este registro!"));
-
-        // Segurança: só permite deletar se o registro pertencer ao usuário
-        if(!record.getUser().getId().equals(userId)) {
-            throw  new RuntimeException("Você não tem permissão para deletar esse registro!");
-        }
+        CoffeeRecord record = getOwnedRecord(recordId, userId);
+        String imageUrl = record.getImageUrl();
 
         coffeeRecordRepository.delete(record);
+
+        if (imageUrl != null) {
+            fileStorageService.deleteFile(imageUrl);
+        }
     }
 
     // Metodo auxiliar para converter Entiry -> ResponseDTO
@@ -177,33 +168,32 @@ public class CoffeeRecordService {
                 .build();
     }
 
-    private String saveImage(MultipartFile file, String folder) {
-        try {
-
-            // Define caminho
-            Path uploadPath = Paths.get(uploadDir, folder).toAbsolutePath().normalize();
-            if (!Files.exists(uploadPath)) {
-                Files.createDirectories(uploadPath);
-            }
-
-            // Nome limpo e único
-            String originalName = StringUtils.cleanPath(file.getOriginalFilename());
-            String extension = originalName.substring(originalName.lastIndexOf(".")).toLowerCase();
-            String newFileName = UUID.randomUUID() + extension;
-
-            Path filePath = uploadPath.resolve(newFileName);
-
-            // Salva o arquivo
-            file.transferTo(filePath.toFile());
-
-            System.out.println("✅ Upload local realizado: " + newFileName);
-
-            return "/uploads/" + folder + "/" + newFileName;
-
-        } catch (IOException e) {
-            throw new RuntimeException("Falha ao salvar imagem: " + e.getMessage());
-        }
+    // Busca o registro SOMENTE se pertencer ao usuário (404 caso contrário)
+    private CoffeeRecord getOwnedRecord(Long id, Long userId) {
+        return coffeeRecordRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Registro de café não encontrado: " + id));
     }
 
+    private Shop resolveShop(CoffeeRecordRequestDTO dto) {
+        if (dto.getShopId() != null) {
+            return shopService.getShopEntityById(dto.getShopId());
+        }
+        if (dto.getShopName() == null || dto.getShopName().isBlank()) {
+            throw new IllegalArgumentException("Informe shopId ou shopName");
+        }
+        ShopRequestDTO shopRequest = ShopRequestDTO.builder()
+                .name(dto.getShopName().trim())
+                .city(dto.getShopCity())
+                .build();
+        return shopService.findOrCreateShop(shopRequest);
+    }
 
+    private DrinkType parseDrinkType(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return DrinkType.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return DrinkType.OUTRO;
+        }
+    }
 }

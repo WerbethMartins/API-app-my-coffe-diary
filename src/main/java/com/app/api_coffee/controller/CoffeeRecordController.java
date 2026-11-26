@@ -3,17 +3,18 @@ package com.app.api_coffee.controller;
 import com.app.api_coffee.dto.PageResponseDTO;
 import com.app.api_coffee.dto.coffee.CoffeeRecordRequestDTO;
 import com.app.api_coffee.dto.coffee.CoffeeRecordResponseDTO;
+import com.app.api_coffee.security.AuthUser;
 import com.app.api_coffee.security.JwtUtil;
 import com.app.api_coffee.service.CoffeeRecordService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -32,10 +33,10 @@ public class CoffeeRecordController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<CoffeeRecordResponseDTO> createRecord(
-            @RequestHeader("Authorization") String authHeader,
+            @AuthenticationPrincipal AuthUser user,
             @Valid @ModelAttribute CoffeeRecordRequestDTO requestDTO) {
 
-        Long userId = extractUserIdFromHeader(authHeader);
+        Long userId = user.id();
 
         CoffeeRecordResponseDTO response = coffeeRecordService.createRecord(userId, requestDTO);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
@@ -47,11 +48,11 @@ public class CoffeeRecordController {
 
     @GetMapping
     public ResponseEntity<PageResponseDTO<CoffeeRecordResponseDTO>> getMyRecordsByPage(
-            @RequestHeader("Authorization") String authHeader,
+            @AuthenticationPrincipal AuthUser user,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size  
 ){
-        Long userId = extractUserIdFromHeader(authHeader);
+        Long userId = user.id();
 
         Pageable pageable = PageRequest.of(page, size, Sort.by("recordedAt").descending());
 
@@ -68,13 +69,25 @@ public class CoffeeRecordController {
     @GetMapping("/{id}")
     public ResponseEntity<CoffeeRecordResponseDTO> getRecordById(
             @PathVariable Long id,
-            @RequestHeader("Authorization") String authHeader
+            @AuthenticationPrincipal AuthUser user
     ) {
 
-        Long userId = extractUserIdFromHeader(authHeader);
+        Long userId = user.id();
 
-        CoffeeRecordResponseDTO record = coffeeRecordService.findById(userId);
-        return ResponseEntity.ok(record);
+        return ResponseEntity.ok(coffeeRecordService.findById(id, userId));
+    }
+
+    // Buscar café por titulo
+    @GetMapping("/{title}")
+    public ResponseEntity<List<CoffeeRecordResponseDTO>> getRecordByTitle(
+            @PathVariable String title,
+            @AuthenticationPrincipal AuthUser user
+    ){
+        Long userId = user.id();
+
+        List<CoffeeRecordResponseDTO> records = coffeeRecordService.searchByTitle(userId, title);
+
+        return ResponseEntity.ok(records);
     }
 
     /*
@@ -90,16 +103,5 @@ public class CoffeeRecordController {
         return ResponseEntity.noContent().build();
     }
 
-    /**
-     * Metodo auxiliar para extrair userId do token
-     */
-    private Long extractUserIdFromHeader(String authHeader) {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("Token não encontrado ou inválido");
-        }
-
-        String token = authHeader.substring(7);
-        return jwtUtil.extractUserId(token);
-    }
 
 }

@@ -30,12 +30,11 @@ public class User {
     private String username;
 
     @NotBlank(message = "Email é obrigatório")
-    @Email(message = "O formato do email é invalido")
+    @Email(message = "O formato do email é inválido")
     @Column(nullable = false, unique = true, length = 100)
     private String email;
 
-    @NotBlank(message = "A senha é obrigatória")
-    @Size(min = 8, message = "A senha deve ter nom mínimo 8 caracteres")
+    @NotBlank
     @Column(nullable = false)
     private String password;
 
@@ -48,6 +47,7 @@ public class User {
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Column(name = "role")
+    @Builder.Default
     private Set<String> roles = new HashSet<>();
 
     @CreationTimestamp
@@ -58,18 +58,10 @@ public class User {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
-    // Relacionamento com CoffeRecord
-    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    private Set<CoffeeRecord> coffeeRecords = new HashSet<>();
-
-    // Métodos auxiliares para manter a consistência bidirecional
-    public void addCoffeeRecord(CoffeeRecord coffeeRecord) {
-        this.coffeeRecords.add(coffeeRecord);
-        coffeeRecord.setUser(this);
-    }
-
-    public void removeCoffeeRecord(CoffeeRecord coffeeRecord) {
-        this.coffeeRecords.remove(coffeeRecord);
-        coffeeRecord.setUser(null);
+    @PrePersist
+    @PreUpdate
+    private void normalize() {
+        if (email != null) email = email.trim().toLowerCase();
+        if (username != null) username = username.trim().toLowerCase();
     }
 }

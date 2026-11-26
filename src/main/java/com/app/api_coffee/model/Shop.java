@@ -9,7 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 @Entity
-@Table(name = "shops") // lojas -> shops
+@Table(name = "shops", uniqueConstraints = @UniqueConstraint(columnNames = {"name", "city"})) // lojas -> shops
 @Getter
 @Setter
 @NoArgsConstructor
@@ -25,15 +25,15 @@ public class Shop {
     @Column(nullable = false, length = 150)
     private String name;
 
-    @NotBlank(message = "Address is required")
     @Size(max = 200)
-    @Column(nullable = false, length = 200)
+    @Column(length = 200)
     private String address;
 
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(length = 100)
+    @NotBlank
+    @Column(nullable = false,length = 100)
     private String city;
 
     @Column(length = 20)
@@ -45,6 +45,10 @@ public class Shop {
     // Uma loja pode ter vários cafés
     @OneToMany(mappedBy = "shop", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private Set<CoffeeRecord> coffeeRecords = new HashSet<>();
+
+    // Relacionamento com a classe favorite
+    @OneToMany(mappedBy = "shop", cascade = CascadeType.ALL, orphanRemoval = true)
+    private Set<Favorite> favorites = new HashSet<>();
 
     // Métodos auxiliares
     public void addCoffeeRecord(CoffeeRecord coffeeRecord) {

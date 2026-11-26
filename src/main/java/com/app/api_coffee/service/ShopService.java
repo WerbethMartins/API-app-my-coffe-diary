@@ -4,16 +4,20 @@ import com.app.api_coffee.dto.PageResponseDTO;
 import com.app.api_coffee.dto.shop.ShopRequestDTO;
 import com.app.api_coffee.dto.shop.ShopResponseDTO;
 import com.app.api_coffee.exception.ResourceNotFoundException;
-import com.app.api_coffee.model.CoffeeRecord;
 import com.app.api_coffee.model.Shop;
 import com.app.api_coffee.repository.ShopRepository;
-import jakarta.transaction.Transactional;
+import com.app.api_coffee.repository.ShopRepository.ShopStats;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -22,38 +26,79 @@ public class ShopService {
 
     private final ShopRepository shopRepository;
 
-    /*
-    *  Criar ou retornar uma loja existente (Muito útil no fluxo de registro de café)
-    * */
+    // Retorna a loja existente (mesmo nome + cidade) ou cria uma nova
     @Transactional
-    public Shop findOrCreateShop(ShopRequestDTO requestDTO){
-        // Tenta encontrar por nome
-        return shopRepository.findByNameIgnoreCase(requestDTO.getName())
-                .orElseGet(() -> createNewShop(requestDTO));
+    public Shop findOrCreateShop(ShopRequestDTO dto) {
+        String name = requireText(dto.getName(), "O nome da loja é obrigatório");
+        String city = requireText(dto.getCity(), "A cidade da loja é obrigatória");
+
+        return shopRepository.findByNameIgnoreCaseAndCityIgnoreCase(name, city)
+                .orElseGet(() -> createNewShop(dto));
     }
-    /**
-     * Busca uma loja por ID e retorna a Entity (usado internamente)
-     */
-    @Transactional
+
+    // Uso interno: devolve a entidade
+    @Transactional(readOnly = true)
     public Shop getShopEntityById(Long id) {
         return shopRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Shop not found with id: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Loja não encontrada: " + id));
     }
 
-    /*
-    * Listar lojas com paginação
-    * */
-
     @Transactional
-    public PageResponseDTO<ShopResponseDTO> getShopsPaginated(Pageable pageable){
-        Page<Shop> page = shopRepository.findAll(pageable);
+    public ShopResponseDTO createShop(ShopRequestDTO dto) {
+        String name = requireText(dto.getName(), "O nome da loja é obrigatório");
+        String city = requireText(dto.getCity(), "A cidade da loja é obrigatória");
 
-        List<ShopResponseDTO> content = page.getContent().stream()
-                .map(this::convertToResponseDTO)
-                .collect(Collectors.toList());
+        if (shopRepository.findByNameIgnoreCaseAndCityIgnoreCase(name, city).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Já existe uma loja com esse nome nessa cidade");
+        }
+        return toResponseDTOs(List.of(createNewShop(dto))).get(0);
+    }
 
+    @Transactional(readOnly = true)
+    public PageResponseDTO<ShopResponseDTO> getShopsPaginated(Pageable pageable) {
+        return toPageResponse(shopRepository.findAll(pageable));
+    }
+
+    @Transactional(readOnly = true)
+    public ShopResponseDTO getShopById(Long id) {
+        return toResponseDTOs(List.of(getShopEntityById(id))).get(0);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponseDTO<ShopResponseDTO> getShopsByCity(String city, Pageable pageable) {
+        return toPageResponse((Page<Shop>) shopRepository.findByCityIgnoreCase(city.trim(), pageable));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponseDTO<ShopResponseDTO> searchShopsByName(String name, Pageable pageable) {
+        return toPageResponse(shopRepository.findByNameContainingIgnoreCase(name.trim(), pageable));
+    }
+
+    // ---------- auxiliares ----------
+
+    private Shop createNewShop(ShopRequestDTO dto) {
+        Shop shop = Shop.builder()
+                .name(dto.getName().trim())
+                .city(dto.getCity().trim())
+                .address(dto.getAddress())
+                .description(dto.getDescription())
+                .phone(dto.getPhone())
+                .imageUrl(dto.getImageUrl())
+                .build();
+        return shopRepository.save(shop);
+    }
+
+    private String requireText(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+        }
+        return value.trim();
+    }
+
+    private PageResponseDTO<ShopResponseDTO> toPageResponse(Page<Shop> page) {
         return PageResponseDTO.<ShopResponseDTO>builder()
-                .content(content)
+                .content(toResponseDTOs(page.getContent()))
                 .pageNumber(page.getNumber())
                 .pageSize(page.getSize())
                 .totalElements(page.getTotalElements())
@@ -62,75 +107,21 @@ public class ShopService {
                 .build();
     }
 
+    // Uma única consulta de estatísticas para a lista inteira (sem N+1)
+    private List<ShopResponseDTO> toResponseDTOs(List<Shop> shops) {
+        if (shops.isEmpty()) return List.of();
 
-    /*
-        Cria uma nova loja
-    */
-    @Transactional
-    public ShopResponseDTO createShop(ShopRequestDTO requestDTO){
-        // Verifica se já existe antes de criar
-        if(shopRepository.findByNameIgnoreCase(requestDTO.getName()).isPresent()) {
-            throw  new RuntimeException("Shop with name " + requestDTO.getName() + " already exists");
-        }
+        List<Long> ids = shops.stream().map(Shop::getId).toList();
+        Map<Long, ShopStats> stats = shopRepository.findStatsByShopIds(ids).stream()
+                .collect(Collectors.toMap(ShopStats::getShopId, Function.identity()));
 
-        Shop shop = Shop.builder()
-                .name(requestDTO.getName())
-                .address(requestDTO.getAddress())
-                .description(requestDTO.getDescription())
-                .city(requestDTO.getCity())
-                .phone(requestDTO.getPhone())
-                .imageUrl(requestDTO.getImageUrl())
-                .build();
-        Shop saveShop = shopRepository.save(shop);
-        return convertToResponseDTO(saveShop);
-    }
-
-    /*
-    *  Listar todas as lojas (ùtil para o usuário escolher)
-    * */
-    @Transactional
-    public List<ShopResponseDTO> getAllShops() {
-        List<Shop> shops = shopRepository.findAll();
         return shops.stream()
-                .map(this::convertToResponseDTO)
-                .collect(Collectors.toList());
+                .map(shop -> toResponseDTO(shop, stats.get(shop.getId())))
+                .toList();
     }
 
-    /*
-    * Busca loja por id
-    * */
-    @Transactional
-    public ShopResponseDTO getShopById(Long id){
-        Shop shop = shopRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Shop not found with id: " + id));
-        return convertToResponseDTO(shop);
-    }
-
-    /*
-    * Busca loja por cidade
-    * */
-    @Transactional
-    public List<ShopResponseDTO> getShopsByCity(String city){
-        List<Shop> shops = shopRepository.findByCityIgnoreCase(city);
-        return shops.stream()
-                .map(this::convertToResponseDTO)
-                .collect(Collectors.toList());
-    }
-
-    /*
-    * Busca por nome
-    * */
-    @Transactional
-    public List<ShopResponseDTO> searchShopsByName(String name){
-        List<Shop> shops = shopRepository.findByNameContainingIgnoreCase(name);
-        return shops.stream()
-                .map(this::convertToResponseDTO)
-                .collect(Collectors.toList());
-    }
-
-    // Conversor Entity -> DTO
-    private ShopResponseDTO convertToResponseDTO(Shop shop){
-        Double media = shopRepository.findAverageRatingByShopId(shop.getId());
+    private ShopResponseDTO toResponseDTO(Shop shop, ShopStats stats) {
+        Double average = stats != null ? stats.getAverage() : null;
 
         return ShopResponseDTO.builder()
                 .id(shop.getId())
@@ -140,23 +131,8 @@ public class ShopService {
                 .city(shop.getCity())
                 .phone(shop.getPhone())
                 .imageUrl(shop.getImageUrl())
-                .totalCoffeesRegistered(shop.getCoffeeRecords() != null ? shop.getCoffeeRecords().size() : null)
-                .notaMedia(media != null ? Math.round(media * 10.0) / 10.0 : null)
+                .totalCoffeesRegistered(stats != null ? stats.getTotal().intValue() : 0)
+                .notaMedia(average != null ? Math.round(average * 10.0) / 10.0 : null)
                 .build();
     }
-
-    // Metodo privado auxiliar
-    private Shop createNewShop(ShopRequestDTO requestDTO) {
-        Shop shop = Shop.builder()
-                .name(requestDTO.getName())
-                .address(requestDTO.getAddress())
-                .description(requestDTO.getDescription())
-                .city(requestDTO.getCity())
-                .phone(requestDTO.getPhone())
-                .imageUrl(requestDTO.getImageUrl())
-                .build();
-
-        return shopRepository.save(shop);
-    }
-
 }

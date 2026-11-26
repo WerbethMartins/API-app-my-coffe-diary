@@ -12,6 +12,10 @@ app:
     dir: uploads
   storage:
     type: local
+  public-base-url: http://localhost:8080
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-ms: 3600000
 
 ---
 # Perfil de Desenvolvimento

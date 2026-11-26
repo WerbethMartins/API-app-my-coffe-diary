@@ -1,6 +1,5 @@
 package com.app.api_coffee.dto.coffee;
 
-import jakarta.persistence.Column;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,9 +22,10 @@ public class CoffeeRecordRequestDTO {
     @Size(max = 500, message = "Notas de sabor devem ter no máximo 500 caracteres")
     private String tastingNotes;
 
-    @NotBlank(message = "O nome da loja é obrigatório")
     @Size(max = 120, message = "Nome da loja deve ter no máximo 120 caracteres")
     private String shopName;
+
+    private String shopCity;
 
     @NotNull(message = "As notas é obrigatória")
     private String notes;
@@ -47,4 +47,11 @@ public class CoffeeRecordRequestDTO {
 
     // Campo para upload de foto
     private MultipartFile image;
+
+    @AssertTrue(message = "Informe shopId, ou shopName e shopCity")
+    public boolean isShopValid() {
+        if (shopId != null) return true;
+        return shopName != null && !shopName.isBlank()
+                && shopCity != null && !shopCity.isBlank();
+    }
 }

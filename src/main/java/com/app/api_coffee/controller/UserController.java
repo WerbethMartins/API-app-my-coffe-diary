@@ -1,14 +1,15 @@
 package com.app.api_coffee.controller;
 
 import com.app.api_coffee.dto.user.*;
+import com.app.api_coffee.security.AuthUser;
 import com.app.api_coffee.security.JwtUtil;
 import com.app.api_coffee.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.apache.coyote.Response;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,15 +22,14 @@ public class UserController {
     private final JwtUtil jwtUtil;
 
     @PostMapping(value = "/register", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<UserResponseDTO> register(@ModelAttribute UserRequestDTO request) {
+    public ResponseEntity<UserResponseDTO> register(@Valid @ModelAttribute UserRequestDTO request) {
         UserResponseDTO response = userService.register(request);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDTO> login(@Valid @RequestBody LoginRequestDTO requestDTO) {
-        LoginResponseDTO responseDTO = userService.login(requestDTO);
-        return ResponseEntity.ok(responseDTO);
+        return ResponseEntity.ok(userService.login(requestDTO));
     }
 
     @GetMapping("/{id}")
@@ -38,20 +38,8 @@ public class UserController {
     }
 
     @GetMapping("/me/dashboard")
-    public ResponseEntity<UserDashboardDTO> getDashboard(@RequestHeader("Authorization") String authHeader){
-        Long userId = extractUserIdFromHeader(authHeader);
-        UserDashboardDTO dashboardDTO = userService.getUserDashboard(userId);
-        return ResponseEntity.ok(dashboardDTO);
-    }
-
-    // ==================== METODO AUXILIAR ====================
-    private Long extractUserIdFromHeader(String authHeader) {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("Token de autenticação não encontrado ou inválido");
-        }
-
-        String token = authHeader.substring(7).trim();
-        return jwtUtil.extractUserId(token);
+    public ResponseEntity<UserDashboardDTO> getDashboard(@AuthenticationPrincipal AuthUser user) {
+        return ResponseEntity.ok(userService.getUserDashboard(user.id()));
     }
 
 }
