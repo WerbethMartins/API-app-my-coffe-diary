@@ -46,8 +46,8 @@ public class WebSecurityConfig {
 
         configuration.setAllowedOrigins(List.of(
                 "http://localhost:3000",   // React Web
-                "http://localhost:8081"    // Expo Web
-                // produção: "https://meuapp.com"
+                "http://localhost:8081",    // Expo Web
+                "http://localhost:5173"
         ));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));

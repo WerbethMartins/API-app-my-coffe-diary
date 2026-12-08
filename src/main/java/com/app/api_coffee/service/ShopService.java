@@ -3,6 +3,7 @@ package com.app.api_coffee.service;
 import com.app.api_coffee.dto.PageResponseDTO;
 import com.app.api_coffee.dto.shop.ShopRequestDTO;
 import com.app.api_coffee.dto.shop.ShopResponseDTO;
+import com.app.api_coffee.exception.ConflictException;
 import com.app.api_coffee.exception.ResourceNotFoundException;
 import com.app.api_coffee.model.Shop;
 import com.app.api_coffee.repository.ShopRepository;
@@ -91,7 +92,7 @@ public class ShopService {
 
     private String requireText(String value, String message) {
         if (value == null || value.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+            throw new ConflictException(message);
         }
         return value.trim();
     }

@@ -5,6 +5,7 @@ import com.app.api_coffee.dto.coffee.CoffeeRecordRequestDTO;
 import com.app.api_coffee.dto.coffee.CoffeeRecordResponseDTO;
 import com.app.api_coffee.dto.shop.ShopRequestDTO;
 import com.app.api_coffee.enums.DrinkType;
+import com.app.api_coffee.exception.ConflictException;
 import com.app.api_coffee.exception.ResourceNotFoundException;
 import com.app.api_coffee.model.CoffeeRecord;
 import com.app.api_coffee.model.Shop;
@@ -27,6 +28,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -126,6 +128,39 @@ public class CoffeeRecordService {
                 .toList();
     }
 
+    @Transactional
+    public Optional<CoffeeRecordResponseDTO> updateCoffee(Long recordId, Long userId, CoffeeRecordRequestDTO dto) {
+        CoffeeRecord existingRecord = getOwnedRecord(recordId, userId);
+
+        // Atualiza os campos do registro existente
+        existingRecord.setTitle(dto.getTitle());
+        existingRecord.setTastingNotes(dto.getTastingNotes());
+        existingRecord.setNotes(dto.getNotes());
+        existingRecord.setRating(dto.getRating());
+        existingRecord.setPrice(dto.getPrice());
+        existingRecord.setOrigin(dto.getOrigin());
+        existingRecord.setDrinkType(parseDrinkType(dto.getDrinkType()));
+
+        // Resolver a loja antes de qualquer Efeito Colateral
+        Shop shop = resolveShop(dto);
+        existingRecord.setShop(shop);
+
+        // Atualiza a imagem se fornecida
+        if (dto.getImage() != null && !dto.getImage().isEmpty()) {
+            String oldImageUrl = existingRecord.getImageUrl();
+            String newImageUrl = fileStorageService.uploadFile(dto.getImage(), IMAGE_FOLDER);
+            existingRecord.setImageUrl(newImageUrl);
+
+            // Remove a imagem antiga se existir
+            if (oldImageUrl != null) {
+                fileStorageService.deleteFile(oldImageUrl);
+            }
+        }
+
+        CoffeeRecord updatedRecord = coffeeRecordRepository.save(existingRecord);
+        return Optional.of(convertToResponseDTO(updatedRecord));
+    }
+
     // Deletar um registro somente se pertencer ao usuário
     @Transactional
     public void deleteRecord(Long recordId, Long userId) {
@@ -179,7 +214,7 @@ public class CoffeeRecordService {
             return shopService.getShopEntityById(dto.getShopId());
         }
         if (dto.getShopName() == null || dto.getShopName().isBlank()) {
-            throw new IllegalArgumentException("Informe shopId ou shopName");
+            throw new ConflictException("Informe shopId ou shopName");
         }
         ShopRequestDTO shopRequest = ShopRequestDTO.builder()
                 .name(dto.getShopName().trim())

@@ -27,9 +27,7 @@ public class CoffeeRecordController {
     private final CoffeeRecordService coffeeRecordService;
     private final JwtUtil jwtUtil;
 
-    /*
-    *   Criar um novo registro de café
-    * */
+    // Criar um novo registro de caféS
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<CoffeeRecordResponseDTO> createRecord(
@@ -88,6 +86,20 @@ public class CoffeeRecordController {
         List<CoffeeRecordResponseDTO> records = coffeeRecordService.searchByTitle(userId, title);
 
         return ResponseEntity.ok(records);
+    }
+
+    // Atualizar um registro de café existente
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<CoffeeRecordResponseDTO> updateRecord(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthUser user,
+            @Valid @ModelAttribute CoffeeRecordRequestDTO requestDTO) {
+
+        Long userId = user.id();
+
+        return coffeeRecordService.updateCoffee(id, userId, requestDTO)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
     }
 
     /*

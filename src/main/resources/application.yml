@@ -2,6 +2,15 @@ spring:
   application:
     name: api-coffee
 
+  datasource:
+    url: jdbc:mysql://localhost:3306/coffee_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+
   servlet:
     multipart:
       max-file-size: 10MB
@@ -15,7 +24,7 @@ app:
   public-base-url: http://localhost:8080
   jwt:
     secret: ${JWT_SECRET}
-    expiration-ms: 3600000
+    expiration-ms:  86400000 # 24h
 
 ---
 # Perfil de Desenvolvimento
