@@ -17,6 +17,12 @@ spring:
       max-request-size: 10MB
 
 app:
+  frontend-url: http://localhost:5173
+  mail:
+    enabled: true      # true só quando o SMTP estiver configurado
+    from: nao-responda@mycoffeediary.local
+  password-reset:
+    expiration-minutes: 30
   upload:
     dir: uploads
   storage:
@@ -29,6 +35,17 @@ app:
 ---
 # Perfil de Desenvolvimento
 spring:
+  mail:
+    host: ${MAIL_HOST}
+    port: 587
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    properties:
+      mail:
+        smtp:
+          auth:
+          starttls:
+            enable: true
   config:
     activate:
       on-profile: dev

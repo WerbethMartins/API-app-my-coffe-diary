@@ -108,6 +108,18 @@ public class UserService {
         return convertToResponseDTO(user);
     }
 
+    @Transactional()
+    public PublicUserDTO getPublicUserById(Long id){
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuário ão encontrado: " + id));
+
+        return new PublicUserDTO(
+                user.getId(),
+                user.getUsername(),
+                user.getFullName(),
+                user.getProfilePictureUrl());
+    }
+
     private UserResponseDTO convertToResponseDTO(User user){
         return UserResponseDTO.builder()
                 .id(user.getId())

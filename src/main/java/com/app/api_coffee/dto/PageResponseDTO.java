@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 
-@Data
+@Data 
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
